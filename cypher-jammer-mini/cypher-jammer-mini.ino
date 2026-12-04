@@ -34,7 +34,6 @@ SPIClass hspi(HSPI);
 SPIClass spiBus(FSPI);  // Only one SPI bus on ESP32-C3
 // radio(CE, CS)
 RF24 radio(20, 21, 16000000);  // Radio 1 VSPI
-RF24 radio2(7, 10, 16000000);  // Radio 2 HSPI
 //RF24 radio3(17, 5, 16000000);   // Radio 3
 
 // OLED display settings
