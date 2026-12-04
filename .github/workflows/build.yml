@@ -1,3 +1,4 @@
+
 name: Build ESP32-C3 Firmware
 on: [push, workflow_dispatch]
 jobs:
@@ -17,6 +18,7 @@ jobs:
           arduino-cli lib install "Adafruit SSD1306"
           arduino-cli lib install "U8g2_for_Adafruit_GFX"
           arduino-cli lib install "Adafruit NeoPixel"
+          arduino-cli config set library.enable_unsafe_install true
           arduino-cli lib install --git-url https://github.com/T-vK/ESP32-BLE-Keyboard.git
       - name: Compile
         run: |
