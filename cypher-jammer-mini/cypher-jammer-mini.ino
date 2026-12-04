@@ -4,12 +4,10 @@
 #include "esp_wifi_types.h"
 #include "esp_system.h"
 #include "esp_event.h"
-#include "esp_event_loop.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
-#include "esp_event_loop.h"
 #include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>  // Change if using different library
+#include <Adafruit_SSD1306.h>
 #include <Adafruit_NeoPixel.h>
 #include <U8g2_for_Adafruit_GFX.h>
 // BT
@@ -28,13 +26,9 @@
 #include "RF24.h"
 #include <SPI.h>
 
-// NrF24 Triple Module Pin Setup
-//SPIClass vspi(VSPI);
-SPIClass hspi(HSPI);
-SPIClass spiBus(FSPI);  // Only one SPI bus on ESP32-C3
-// radio(CE, CS)
-RF24 radio(20, 21, 16000000);  // Radio 1 VSPI
-//RF24 radio3(17, 5, 16000000);   // Radio 3
+// ESP32-C3 Super Mini: only one SPI bus
+SPIClass spiBus(FSPI);
+RF24 radio(20, 21, 16000000);  // CE=20, CSN=21
 
 // OLED display settings
 #define SDA_PIN 8
@@ -44,7 +38,6 @@ RF24 radio(20, 21, 16000000);  // Radio 1 VSPI
 #define OLED_RESET -1
 #define SSD1306_I2C_ADDRESS 0x3C
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-// U8g2 for Adafruit GFX
 U8G2_FOR_ADAFRUIT_GFX u8g2_for_adafruit_gfx;
 
 // LED
@@ -63,7 +56,6 @@ enum AppState {
   STATE_MULTI_JAM,
   STATE_TEST_RADIOS
 };
-// Global variable to keep track of the current state
 AppState currentState = STATE_MENU;
 
 // VARIABLES
@@ -85,31 +77,25 @@ uint32_t lastButtonTime;
 int firstVisibleMenuItem = 0;
 MenuItem selectedMenuItem = BT_JAM;
 
-// Use this instead of delay()
 void nonBlockingDelay(unsigned long ms) {
   unsigned long start = millis();
   while (millis() - start < ms) {
-    // Allow ESP32 to handle background processes
-    yield();  // Very important!
+    yield();
   }
 }
 
-//// ------- NRF24 SETUP ------------
-
+// ------- NRF24 SETUP ------------
 void initRadios() {
-  // Ensure proper SPI pin configuration for VSPI
-  //vspi.begin();
   delay(3000);
-  spiBus.begin(4, 5, 6);   // SCK = 4, MISO = 5, MOSI = 6
-  display.clearDisplay();  // Clear the OLED screen
+  spiBus.begin(4, 5, 6);   // SCK=4, MISO=5, MOSI=6
+  display.clearDisplay();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
 
-  // Initialize Radio 1
   if (radio.begin(&spiBus)) {
     Serial.println("Radio 1 Started");
-    display.println("Radio 1: OK");  // Display success message
+    display.println("Radio 1: OK");
     radio.setAutoAck(false);
     radio.stopListening();
     radio.setRetries(0, 0);
@@ -120,200 +106,120 @@ void initRadios() {
     radio.startConstCarrier(RF24_PA_MAX, 45);
   } else {
     Serial.println("Radio 1 Failed to Start");
-    display.println("Radio 1: FAIL");  // Display failure message
+    display.println("Radio 1: FAIL");
   }
-
-  // Initialize Radio 2
-  if (radio2.begin(&spiBus)) {
-    Serial.println("Radio 2 Started");
-    display.println("Radio 2: OK");  // Display success message
-    radio2.setAutoAck(false);
-    radio2.stopListening();
-    radio2.setRetries(0, 0);
-    radio2.setPALevel(RF24_PA_MAX, true);
-    radio2.setDataRate(RF24_2MBPS);
-    radio2.setCRCLength(RF24_CRC_DISABLED);
-    radio2.printPrettyDetails();
-    radio2.startConstCarrier(RF24_PA_MAX, 45);
-  } else {
-    Serial.println("Radio 2 Failed to Start");
-    display.println("Radio 2: FAIL");  // Display failure message
-  }
-
-  display.display();  // Update the screen with new text
+  display.display();
 }
+
 void testRadios() {
-  // Ensure proper SPI pin configuration for VSPI
-  //vspi.begin();
-  //delay(3000);
-  spiBus.begin(4, 5, 6);  // SCK = 4, MISO = 5, MOSI = 6
-  display.clearDisplay();  // Clear the OLED screen
+  spiBus.begin(4, 5, 6);
+  display.clearDisplay();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
 
-  // Initialize Radio 1
   if (radio.begin(&spiBus)) {
     Serial.println("Radio 1 Started");
-    display.println("Radio 1: OK");  // Display success message
+    display.println("Radio 1: OK");
     radio.printPrettyDetails();
-
   } else {
     Serial.println("Radio 1 Failed to Start");
-    display.println("Radio 1: FAIL");  // Display failure message
+    display.println("Radio 1: FAIL");
   }
-
-  // Initialize Radio 2
-  if (radio2.begin(&spiBus)) {
-    Serial.println("Radio 2 Started");
-    display.println("Radio 2: OK");  // Display success message
-    radio2.printPrettyDetails();
-  } else {
-    Serial.println("Radio 2 Failed to Start");
-    display.println("Radio 2: FAIL");  // Display failure message
-  }
-
-  display.display();  // Update the screen with new text
+  display.display();
 }
-/* 
----
-Various options to use the 2.4ghz jammer to give you some ideas:
-Channels 1-14 are wifi, 40-80 are bluetooth, 1-125 drone (test on your own)
-one() - all radios on same random channel range
-singleChannel() - select individual channel range for each radio
-multipleChannels() - bounce between specific channels for focused tests
-channelRange() - provide a specific range to transmit, i.e. bluetooth 40-80, wifi 1-14, etc
-Test around & see what works best!
----
-*/
+
+// ------- JAM FUNCTIONS (single radio) ------------
 void btJam() {
-  ////RANDOM CHANNEL
-  radio2.setChannel(random(81));
   radio.setChannel(random(81));
-  delayMicroseconds(random(60));  //////REMOVE IF SLOW
-  /*  YOU CAN DO -----SWEEP CHANNEL
-  for (int i = 0; i < 79; i++) {
-    radio.setChannel(i);
-*/
+  delayMicroseconds(random(60));
 }
 
 void droneJam() {
-  ////RANDOM CHANNEL
   radio.setChannel(random(126));
-
-  radio2.setChannel(random(126));
-  delayMicroseconds(random(60));  //////REMOVE IF SLOW
-  /*  YOU CAN DO -----SWEEP CHANNEL
-  for (int i = 0; i < 79; i++) {
-    radio.setChannel(i);
-*/
+  delayMicroseconds(random(60));
 }
 
 void singleChannel() {
-  ////RANDOM CHANNEL
-  radio2.setChannel(random(81));
   radio.setChannel(random(15));
-  delayMicroseconds(random(60));  //////REMOVE IF SLOW
+  delayMicroseconds(random(60));
 }
+
 void wifiJam() {
-  // Define the set of channels you want to choose from
   int numbers[] = { 1, 6, 14 };
-  int sizeOfArray = sizeof(numbers) / sizeof(numbers[0]);  // Calculate the size of the array
-
-  // Generate a random index
-  int randomIndex = random(sizeOfArray);  // random(max) generates a number from 0 to max-1
-
-  // Select the random number from the array
+  int sizeOfArray = sizeof(numbers) / sizeof(numbers[0]);
+  int randomIndex = random(sizeOfArray);
   int randomNumber = numbers[randomIndex];
-
   radio.setChannel(randomNumber);
-  radio2.setChannel(randomNumber);
-
-  // Output the result to the Serial Monitor
   Serial.print("Randomly selected channel: ");
   Serial.println(randomNumber);
 }
 
 void channelRange() {
-  int randomNumber = random(40, 81);  // 81 because the upper bound is exclusive
-
-  // Output the result to the Serial Monitor
+  int randomNumber = random(40, 81);
   Serial.print("Randomly selected number between 40 and 80: ");
   Serial.println(randomNumber);
-
-  // Example usage with radio.setChannel
   radio.setChannel(randomNumber);
-  radio2.setChannel(randomNumber);
 }
 // ------- NRF24 SETUP END ------------
 
 // ------- GENERAL CONFIGURATION ------------
-
 void initDisplay() {
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {  // Address 0x3C for 128x64
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     Serial.println(F("SSD1306 allocation failed"));
-    for (;;)
-      ;
+    for (;;);
   }
   display.display();
   delay(2000);
   display.clearDisplay();
 }
+
 void drawMenu() {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
-  u8g2_for_adafruit_gfx.setFont(u8g2_font_baby_tf);  // Set back to small font
+  u8g2_for_adafruit_gfx.setFont(u8g2_font_baby_tf);
 
-
-  // Title bar
-  display.fillRect(0, 0, SCREEN_WIDTH, 16, SSD1306_WHITE);  // Top bar (16px)
-  display.setTextColor(SSD1306_BLACK);                      // Black text on white bar
-  display.setCursor(5, 4);                                  // Adjust as needed
+  display.fillRect(0, 0, SCREEN_WIDTH, 16, SSD1306_WHITE);
+  display.setTextColor(SSD1306_BLACK);
+  display.setCursor(5, 4);
   display.setTextSize(1);
-  display.println("Home");  // Replace with dynamic title if needed
+  display.println("Home");
 
-  // Edit to add/remove menu items
   const char *menuLabels[NUM_MENU_ITEMS] = {
     "BT Jammer", "Drone Jammer", "Wifi Jammer", "Multi Ch Jam", "Test Radios", "Settings", "Help"
   };
 
-  // Menu items below title bar
-  display.setTextColor(SSD1306_WHITE);  // White text in main menu area
-  for (int i = 0; i < 2; i++) {         // Show 2 menu items at a time
+  display.setTextColor(SSD1306_WHITE);
+  for (int i = 0; i < 2; i++) {
     int menuIndex = (firstVisibleMenuItem + i) % NUM_MENU_ITEMS;
     int16_t x = 5;
-    int16_t y = 20 + (i * 20);  // Adjust vertical spacing as needed
+    int16_t y = 20 + (i * 20);
 
-    // Highlight the selected item
     if (selectedMenuItem == menuIndex) {
       display.fillRect(0, y - 2, SCREEN_WIDTH, 15, SSD1306_WHITE);
-      display.setTextColor(SSD1306_BLACK);  // Black text for highlighted item
+      display.setTextColor(SSD1306_BLACK);
     } else {
-      display.setTextColor(SSD1306_WHITE);  // White text for non-highlighted items
+      display.setTextColor(SSD1306_WHITE);
     }
     display.setCursor(x, y);
     display.setTextSize(1);
     display.println(menuLabels[menuIndex]);
   }
-
   display.display();
 }
 
 void drawBorder() {
   display.drawRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, SSD1306_WHITE);
 }
+
 void displayInfo(String title, String info1 = "", String info2 = "", String info3 = "") {
   display.clearDisplay();
   drawBorder();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
-
-  // Title
   display.setCursor(4, 4);
   display.println(title);
   display.drawLine(0, 14, SCREEN_WIDTH, 14, SSD1306_WHITE);
-
-  // Info lines
   display.setCursor(4, 18);
   display.println(info1);
   display.setCursor(4, 28);
@@ -322,45 +228,39 @@ void displayInfo(String title, String info1 = "", String info2 = "", String info
   display.println(info3);
   display.display();
 }
+
 bool isButtonPressed(uint8_t pin) {
   if (digitalRead(pin) == LOW) {
-    delay(100);  // Debounce delay
+    delay(100);
     if (digitalRead(pin) == LOW) {
-      digitalWrite(LED_PIN, HIGH);  // Turn on LED
+      digitalWrite(LED_PIN, HIGH);
       return true;
     }
   }
   return false;
 }
+
 void handleMenuSelection() {
   static bool buttonPressed = false;
 
   if (!buttonPressed) {
     if (isButtonPressed(UP_BUTTON_PIN)) {
-      // Wrap around if at the top
       selectedMenuItem = static_cast<MenuItem>((selectedMenuItem == 0) ? (NUM_MENU_ITEMS - 1) : (selectedMenuItem - 1));
-
       if (selectedMenuItem == (NUM_MENU_ITEMS - 1)) {
-        // If wrapped to the bottom, make it visible
         firstVisibleMenuItem = NUM_MENU_ITEMS - 2;
       } else if (selectedMenuItem < firstVisibleMenuItem) {
         firstVisibleMenuItem = selectedMenuItem;
       }
-
       Serial.println("UP button pressed");
       drawMenu();
       buttonPressed = true;
     } else if (isButtonPressed(DOWN_BUTTON_PIN)) {
-      // Wrap around if at the bottom
       selectedMenuItem = static_cast<MenuItem>((selectedMenuItem + 1) % NUM_MENU_ITEMS);
-
       if (selectedMenuItem == 0) {
-        // If wrapped to the top, make it visible
         firstVisibleMenuItem = 0;
       } else if (selectedMenuItem >= (firstVisibleMenuItem + 2)) {
         firstVisibleMenuItem = selectedMenuItem - 1;
       }
-
       Serial.println("DOWN button pressed");
       drawMenu();
       buttonPressed = true;
@@ -370,10 +270,9 @@ void handleMenuSelection() {
       buttonPressed = true;
     }
   } else {
-    // If no button is pressed, reset the buttonPressed flag
     if (!isButtonPressed(UP_BUTTON_PIN) && !isButtonPressed(DOWN_BUTTON_PIN) && !isButtonPressed(SELECT_BUTTON_PIN)) {
       buttonPressed = false;
-      digitalWrite(LED_PIN, LOW);  // Turn off LED
+      digitalWrite(LED_PIN, LOW);
     }
   }
 }
@@ -393,12 +292,11 @@ static const unsigned char PROGMEM image_cross_contour_bits[] = { 0x00, 0x00, 0x
 
 void demonSHIT() {
   display.clearDisplay();
-  u8g2_for_adafruit_gfx.setFont(u8g2_font_adventurer_tr);  // Use a larger font for the title
-  u8g2_for_adafruit_gfx.setCursor(20, 40);                 // Centered vertically
+  u8g2_for_adafruit_gfx.setFont(u8g2_font_adventurer_tr);
+  u8g2_for_adafruit_gfx.setCursor(20, 40);
   display.drawBitmap(56, 40, image_EviSmile1_bits, 18, 21, 1);
   display.setTextWrap(false);
   u8g2_for_adafruit_gfx.setCursor(30, 18);
-  //u8g2_for_adafruit_gfx.print("D E M O N");
   u8g2_for_adafruit_gfx.print("2.4 G H Z");
   u8g2_for_adafruit_gfx.setCursor(40, 35);
   u8g2_for_adafruit_gfx.print("J A M R");
@@ -415,53 +313,48 @@ void demonSHIT() {
   display.drawBitmap(32, 49, image_cross_contour_bits, 11, 16, 1);
   display.display();
 }
+
 void displayTitleScreen() {
   display.clearDisplay();
-  u8g2_for_adafruit_gfx.setFont(u8g2_font_adventurer_tr);  // Use a larger font for the title
-  u8g2_for_adafruit_gfx.setCursor(20, 40);                 // Centered vertically
+  u8g2_for_adafruit_gfx.setFont(u8g2_font_adventurer_tr);
+  u8g2_for_adafruit_gfx.setCursor(20, 40);
   u8g2_for_adafruit_gfx.print("CYPHER BOX");
   display.display();
 }
+
 void displayInfoScreen() {
   display.clearDisplay();
-  u8g2_for_adafruit_gfx.setFont(u8g2_font_baby_tf);  // Set back to small font
+  u8g2_for_adafruit_gfx.setFont(u8g2_font_baby_tf);
   u8g2_for_adafruit_gfx.setCursor(0, 22);
   u8g2_for_adafruit_gfx.print("Welcome to 2.4GHZ JAMR!");
-
   u8g2_for_adafruit_gfx.setCursor(0, 30);
   u8g2_for_adafruit_gfx.print("This is a cool cyber tool.");
-
   u8g2_for_adafruit_gfx.setCursor(0, 38);
   u8g2_for_adafruit_gfx.print("I perform 2.4ghz attacks.");
-
   u8g2_for_adafruit_gfx.setCursor(0, 54);
   u8g2_for_adafruit_gfx.print("Have fun & be safe ~_~;");
-
   display.display();
 }
 
-// Menu Functions
 void executeSelectedMenuItem() {
   switch (selectedMenuItem) {
-
     case BT_JAM:
       currentState = STATE_BT_JAM;
       Serial.println("BT JAM button pressed");
       displayInfo("BT JAMMER", "ACTIVATING RADIOS", "Starting....");
       initRadios();
-      nonBlockingDelay(2000);  // Debounce nonBlockingDelay
+      nonBlockingDelay(2000);
       displayInfo("BT JAMMER", "RADIOS ACTIVE", "Running....");
       while (!isButtonPressed(SELECT_BUTTON_PIN)) {
         btJam();
       }
       break;
-
     case WIFI_JAM:
       currentState = STATE_WIFI_JAM;
       Serial.println("WIFI JAM button pressed");
       displayInfo("WIFI JAMMER", "ACTIVATING RADIOS", "Starting....");
       initRadios();
-      nonBlockingDelay(2000);  // Debounce nonBlockingDelay
+      nonBlockingDelay(2000);
       displayInfo("WIFI JAMMER", "RADIOS ACTIVE", "Running....");
       while (!isButtonPressed(SELECT_BUTTON_PIN)) {
         wifiJam();
@@ -472,7 +365,7 @@ void executeSelectedMenuItem() {
       Serial.println("DRONE JAM button pressed");
       displayInfo("DRONE JAMMER", "ACTIVATING RADIOS", "Starting....");
       initRadios();
-      nonBlockingDelay(2000);  // Debounce nonBlockingDelay
+      nonBlockingDelay(2000);
       displayInfo("DRONE JAMMER", "RADIOS ACTIVE", "Running....");
       while (!isButtonPressed(SELECT_BUTTON_PIN)) {
         droneJam();
@@ -480,10 +373,10 @@ void executeSelectedMenuItem() {
       break;
     case MULTI_JAM:
       currentState = STATE_MULTI_JAM;
-      Serial.println("DRONE JAM button pressed");
+      Serial.println("MULTI CH JAM button pressed");
       displayInfo("MULTI CH JAMMER", "ACTIVATING RADIOS", "Starting....");
       initRadios();
-      nonBlockingDelay(2000);  // Debounce nonBlockingDelay
+      nonBlockingDelay(2000);
       displayInfo("MULTI CH JAMMER", "RADIOS ACTIVE", "Running....");
       while (!isButtonPressed(SELECT_BUTTON_PIN)) {
         droneJam();
@@ -494,7 +387,7 @@ void executeSelectedMenuItem() {
       Serial.println("TEST RADIOS button pressed");
       displayInfo("TEST RADIOS", "TESTING RADIOS", "Testing.......");
       testRadios();
-      nonBlockingDelay(2000);  // Debounce nonBlockingDelay
+      nonBlockingDelay(2000);
       break;
   }
 }
@@ -506,7 +399,6 @@ void setup() {
   Serial.begin(115200);
   delay(10);
   initDisplay();
-  // Disable unnecessary wireless interfaces
   esp_bt_controller_deinit();
   esp_wifi_stop();
   esp_wifi_deinit();
@@ -516,12 +408,9 @@ void setup() {
   pinMode(SELECT_BUTTON_PIN, INPUT_PULLUP);
   pinMode(LED_PIN, OUTPUT);
 
-  // Initialize U8g2_for_Adafruit_GFX
   u8g2_for_adafruit_gfx.begin(display);
-  // Display splash screens
   demonSHIT();
-  delay(3000);  
-  // Initial display
+  delay(3000);
   displayInfoScreen();
   delay(3000);
   initRadios();
@@ -538,7 +427,7 @@ void loop() {
       if (isButtonPressed(SELECT_BUTTON_PIN)) {
         currentState = STATE_MENU;
         drawMenu();
-        nonBlockingDelay(500);  // Debounce nonBlockingDelay
+        nonBlockingDelay(500);
         return;
       }
       break;
@@ -546,7 +435,7 @@ void loop() {
       if (isButtonPressed(SELECT_BUTTON_PIN)) {
         currentState = STATE_MENU;
         drawMenu();
-        nonBlockingDelay(500);  // Debounce nonBlockingDelay
+        nonBlockingDelay(500);
         return;
       }
       break;
@@ -554,7 +443,7 @@ void loop() {
       if (isButtonPressed(SELECT_BUTTON_PIN)) {
         currentState = STATE_MENU;
         drawMenu();
-        nonBlockingDelay(500);  // Debounce nonBlockingDelay
+        nonBlockingDelay(500);
         return;
       }
       break;
@@ -562,7 +451,7 @@ void loop() {
       if (isButtonPressed(SELECT_BUTTON_PIN)) {
         currentState = STATE_MENU;
         drawMenu();
-        nonBlockingDelay(500);  // Debounce nonBlockingDelay
+        nonBlockingDelay(500);
         return;
       }
       break;
@@ -570,7 +459,7 @@ void loop() {
       if (isButtonPressed(SELECT_BUTTON_PIN)) {
         currentState = STATE_MENU;
         drawMenu();
-        nonBlockingDelay(500);  // Debounce nonBlockingDelay
+        nonBlockingDelay(500);
         return;
       }
       break;
