@@ -15,9 +15,9 @@ jobs:
           arduino-cli lib install "RF24"
       - name: Compile
         run: |
-          arduino-cli compile --fqbn esp32:esp32:esp32c3 --export-binaries .
+          arduino-cli compile --fqbn esp32:esp32:esp32c3 --export-binaries cypher-jammer-mini
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
           name: firmware
-          path: build/**/*.bin
+          path: cypher-jammer-mini/build/**/*.bin
